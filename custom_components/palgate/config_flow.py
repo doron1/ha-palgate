@@ -38,21 +38,36 @@ class PalgateFlowHandler(config_entries.ConfigFlow, domain=PALGATE_DOMAIN):
     def __init__(self):
 
         self._task: asyncio.Task[None] | None = None
-        self.linking_code: str = None
+        self.linking_code: str | None = None
+
+        # Flow state, filled in as the steps run
+        self.user_input: dict[str, Any] = {}
+        self.current_linked_devices: dict[str, list] = {}
+        self._linked_phone_number: str | None = None
+        self._linked_token: str | None = None
+        self._linked_token_type: int | None = None
+        self._unconfigured_devices: list[dict] | None = None
+        self._qr_img_str: str | None = None
+
+        # Reconfigure only
+        self.entry: config_entries.ConfigEntry | None = None
+        self.device_id: str | None = None
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
         ) -> FlowResult:
         """Handle a flow initialized by the user."""
 
+        # Flows do not go through async_setup_entry, so key the log redaction
+        # here, before anything is logged. Cheap and safe to repeat
+        await init_redaction(self.hass)
+
         if user_input is not None:
 
             self.user_input = user_input
 
             if user_input[CONF_PHONE_NUMBER] == CONF_LINK_NEW_DEVICE:
-                return await self._async_link_new_device(
-                    user_input=user_input,
-                )
+                return await self.async_step_link_device()
             else:
                 self._linked_phone_number = user_input[CONF_PHONE_NUMBER]
                 self._linked_token = \
@@ -63,20 +78,6 @@ class PalgateFlowHandler(config_entries.ConfigFlow, domain=PALGATE_DOMAIN):
                         user_input[CONF_PHONE_NUMBER]][1]
 
             return await self.async_step_select_device()
-
-        if self._task:              # Are we creating a new Linked Device?
-
-            if self._task.done():
-
-                return self.async_show_progress_done(
-                    next_step_id="select_device"
-                    )
-
-            _LOGGER.debug("Link task not done. Keep spinning")
-            # Task not done, keep waiting
-            return await self._async_link_new_device(
-                user_input=user_input,
-            )
 
         # Prepare form: Make a dict of all currently linked phones + tokens
         self.current_linked_devices = {}
@@ -99,7 +100,8 @@ class PalgateFlowHandler(config_entries.ConfigFlow, domain=PALGATE_DOMAIN):
         Three potential routes:
         - No unconfigured devices (none left) -> abort
         - Exactly one unconfigured device -> skip device selection UI, complete configuration
-        - Multiple unconfigured devices -> show gate select dropdown
+        - Multiple unconfigured devices -> show gate select dropdown, then
+          complete configuration with the chosen one
         """
 
         # Linking failed. A progress step can't abort directly (HA only
@@ -109,7 +111,7 @@ class PalgateFlowHandler(config_entries.ConfigFlow, domain=PALGATE_DOMAIN):
             return self.async_abort(reason="cannot_link_device")
 
         # Fetch and filter on first entry to this step
-        if not hasattr(self, "_unconfigured_devices"):
+        if self._unconfigured_devices is None:
             try:
                 all_devices = await self._fetch_devices()
             except Exception as exc:
@@ -128,43 +130,60 @@ class PalgateFlowHandler(config_entries.ConfigFlow, domain=PALGATE_DOMAIN):
                         "phone": self._linked_phone_number
                         })
 
-        # -- Case 2: exactly one device — skip the selection step -----------
+        # -- Case 2: exactly one device - skip the selection step -----------
         if len(self._unconfigured_devices) == 1:
-            return await self.async_step_complete_new_entry(
-                device=self._unconfigured_devices[0]
-            )
+            device = self._unconfigured_devices[0]
 
-        # -- Case 3: multiple devices — present a dropdown ------------------
-        if user_input is not None:
-            chosen = next(
+        # -- Case 3: multiple devices - user picked one from the dropdown ---
+        elif user_input is not None:
+            device = next(
                 d for d in self._unconfigured_devices
                 if d["id"] == user_input[CONF_DEVICE_ID]
             )
-            return await self.async_step_complete_new_entry(device=chosen)
 
-        options = [
-            {
-                "value": d["id"],
-                "label": " | ".join(filter(None, [
-                    d["gate_name"],
-                    d.get("address"),
-                ])),
-            }
-            for d in self._unconfigured_devices
-        ]
+        # -- Case 4: multiple devices - present a dropdown ------------------
+        else:
+            options = [
+                {
+                    "value": d["id"],
+                    "label": " | ".join(filter(None, [
+                        d["gate_name"],
+                        d.get("address"),
+                    ])),
+                }
+                for d in self._unconfigured_devices
+            ]
 
-        return self.async_show_form(
-            step_id="select_device",
-            data_schema=vol.Schema({
-                vol.Required(CONF_DEVICE_ID): selector({
-                    "select": {
-                        "mode": "dropdown",
-                        "options": options,
-                    }
+            return self.async_show_form(
+                step_id="select_device",
+                data_schema=vol.Schema({
+                    vol.Required(CONF_DEVICE_ID): selector({
+                        "select": {
+                            "mode": "dropdown",
+                            "options": options,
+                        }
+                    }),
                 }),
-            }),
-            errors={},
-            description_placeholders={"phone": self._linked_phone_number},
+                errors={},
+                description_placeholders={"phone": self._linked_phone_number},
+            )
+
+        # -- Chosen device (cases 2 and 3): create the config entry ---------
+        device_id    = device["id"]
+        display_name = device["gate_name"]
+
+        await self.async_set_unique_id(device_id)
+        self._abort_if_unique_id_configured(error="already_configured_device")
+
+        self.user_input[CONF_DEVICE_ID]    = device_id
+        self.user_input[CONF_GATE_NAME]    = display_name
+        self.user_input[CONF_PHONE_NUMBER] = self._linked_phone_number
+        self.user_input[CONF_TOKEN]        = self._linked_token
+        self.user_input[CONF_TOKEN_TYPE]   = self._linked_token_type
+
+        return self.async_create_entry(
+            title=f"{display_name} (via {self._linked_phone_number})",
+            data=self.user_input,
         )
 
     @staticmethod
@@ -224,33 +243,17 @@ class PalgateFlowHandler(config_entries.ConfigFlow, domain=PALGATE_DOMAIN):
         _LOGGER.debug("Device list response: %s", Redacted(payload))
         return payload.get("devices", [])
 
-    async def async_step_complete_new_entry(
-        self, user_input: dict[str, Any] | None = None, device: dict | None = None
-        ) -> FlowResult:
-
-        device_id    = device["id"]
-        display_name = device["gate_name"]
-
-        await self.async_set_unique_id(device_id)
-        self._abort_if_unique_id_configured()
-
-        self.user_input[CONF_DEVICE_ID]    = device_id
-        self.user_input[CONF_GATE_NAME]    = display_name
-        self.user_input[CONF_PHONE_NUMBER] = self._linked_phone_number
-        self.user_input[CONF_TOKEN]        = self._linked_token
-        self.user_input[CONF_TOKEN_TYPE]   = self._linked_token_type
-
-        return self.async_create_entry(
-            title=f"{display_name} (via {self._linked_phone_number})",
-            data=self.user_input,
-        )
-
-    async def _async_link_new_device(
+    async def async_step_link_device(
         self, user_input: dict[str, Any] | None = None
         ) -> FlowResult:
+        """Link a new device: show the QR code and wait for the vendor.
+
+        This step is entered more than once: first from the user step, and
+        again by HA when the progress task is done (or when the frontend asks
+        again), so it handles all of those cases.
+        """
 
         if not self.linking_code:
-            await init_redaction(self.hass)
             self.linking_code = str(uuid.uuid4())
 
             # Generate a QR code for Palgate Device Linking 
@@ -268,10 +271,17 @@ class PalgateFlowHandler(config_entries.ConfigFlow, domain=PALGATE_DOMAIN):
                 self._wait_device_linking()
                 )
 
+        elif self._task.done():
+            # Linking finished (or failed, select_device checks which)
+            return self.async_show_progress_done(next_step_id="select_device")
+
+        else:
+            _LOGGER.debug("Link task not done. Keep spinning")
+
         # Show form with progress spinner until linking completes
         return self.async_show_progress(
-            # step_id is the step HA returns to when done - we are at step "user"
-            step_id="user",
+            # step_id is the step HA returns to when done: this one
+            step_id="link_device",
             progress_action="wait_for_qr",
             progress_task=self._task,
             description_placeholders={
@@ -287,11 +297,6 @@ class PalgateFlowHandler(config_entries.ConfigFlow, domain=PALGATE_DOMAIN):
 
         _url = INIT_URL +\
             f'{self.linking_code}'
-
-        # Work around an apparent HASS quirk, - when show_progress is called
-        # and the task is already done (e.g. exception), show_progress
-        # spins forever. Wait a sec to let show_progress kick in before us :-(
-        await asyncio.sleep(1)
 
         async with _session.get(
             url=_url
@@ -318,12 +323,13 @@ class PalgateFlowHandler(config_entries.ConfigFlow, domain=PALGATE_DOMAIN):
         self._linked_phone_number = _response["user"]["id"]
         self._linked_token = _response["user"]["token"]
         self._linked_token_type = _response["secondary"]
-        self._linked_status = _response["status"]
 
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
         ) -> FlowResult:
         """Handle a flow initialized by the user."""
+
+        await init_redaction(self.hass)  # Init log redaction
 
         if user_input is not None:
 
