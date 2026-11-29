@@ -1,6 +1,6 @@
 # Palgate Home Assistant integration
 
-![GitHub Release](https://img.shields.io/github/v/release/doron1/ha-palgate?style=flat-square)
+![GitHub Release](https://img.shields.io/github/v/release/doron1/ha-palgate?style=for-the-badge&label=Stable%20Release) ![Analytics](https://img.shields.io/badge/dynamic/json?style=for-the-badge&color=blue&label=Installs&suffix=%20Total&cacheSeconds=15600&url=https://analytics.home-assistant.io/custom_integrations.json&query=$.palgate.total)
 <!-- Goodbye HACS! [![hacs_badge](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://github.com/hacs/integration) -->
 
 This is a Home Assistant integration for Palgate gate controllers. It creates a gate/cover entity in Home Assistant, allowing for gate control from HA dashboards and automations.
