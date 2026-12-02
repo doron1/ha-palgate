@@ -41,17 +41,22 @@ To have the integration reflect gate state more accurately during open/close (se
 - Stop (in most gates, invert movement)
 - Custom open/close timeouts
 ### Select Relay Mode
-Using the Relay Mode selector entity (disabled by default), a user with the proper permissions can control the gate relay operational modes:
+Using the Relay Mode selector entity (disabled by default) you can control the gate relay operational modes:
 - Normal (open/close work as usual, per the other gate settings)
-- Hold Open (gate opens and remains in the open position, disabling normal open/close control)
-- Hold Close (gate closes and remains in the closed position, disabling normal open/close control)
+- Latched open (`latched`): the gate opens and remains open. Any user with the "Latch Output N" permission for this gate can set it, and any such user can release it (select Normal). Similar to a long press on the gate icon in the Palgate app.
+- Locked open, NC (`hold_open`): an administrator locks the gate relay in the open position. Nobody can operate the gate until an administrator releases it by selecting Normal mode.
+- Locked closed, NO (`hold_closed`): the same, in the closed position.
+
+The two lock modes are offered to gate administrators only. A regular user sees a lock mode set by an administrator, but cannot change it.
+
+After every change, the integration reads the state back from the controller. If the controller did not apply the mode you asked for, the action fails with an error that says what the controller reports.
 
 This entity is initially created as _disabled_. To use it, you will need to:
 1. Explicitly enable the Relay Mode entity from the device page
-2. Make sure the user (phone) that this gate is linked through, has the special permission for this action (on Palgate app, admin user: Gate settings -> Manager Options -> Users -> Selected user -> "Latch Output 1").\
+2. Make sure the user (phone) that this gate is linked through, has the special permission for this action (on Palgate app, admin user: Gate settings -> Manager Options -> Users -> Selected user -> "Latch Output 1"). Administrators have it.\
 ➡️If the linked phone's user does not have the right permission, the selector entity will be marked `unavailable`. Once permission is granted, it will become operational.
 
-To use this in an automation, you can use the `select.select_option` action with the selector entity of the gate (e.g. `select.4G123456789_relay_mode`), available options: `normal`, `hold_open` and `hold_closed`.
+To use this in an automation, you can use the `select.select_option` action with the selector entity of the gate (e.g. `select.4G123456789_relay_mode`), available options: `normal`, `latched`, and, for administrators, `hold_open` and `hold_closed`.
 ### Actions (Services)
 Starting with release 1.7.0, the integration exposes several actions, that can be used from scripts, automations or Developer Tools, to query / manage gate users, permissions and access log. For more information check out [ACTIONS](ACTIONS.md).
 ## Troubleshooting

@@ -8,10 +8,11 @@ from homeassistant.components.select import SelectEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_DEVICE_ID
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .api import PalgateApiClient, RELAY_MODES
+from .api import PalgateApiClient
 from .const import DOMAIN as PALGATE_DOMAIN
 from .const import *
 from .redact import Redacted, redact_tag
@@ -39,7 +40,6 @@ class PalgateRelayModeSelect(SelectEntity):
     """Select entity for the Palgate output relay mode."""
 
     _attr_has_entity_name                 = True
-    _attr_options                         = list(RELAY_MODES.keys())
     # _attr_icon                            = "mdi:boom-gate-up"
     _attr_entity_registry_enabled_default = False
     translation_key                       = "relay_mode"
@@ -59,6 +59,27 @@ class PalgateRelayModeSelect(SelectEntity):
         self._attr_current_option: str | None = None
         self._attr_available: bool = False
 
+    @property
+    def options(self) -> list[str]:
+        """Modes the user may choose; an administrator also gets the locks."""
+
+        options = [GATE_MODE_NORMAL, GATE_MODE_LATCHED]
+        if self.api.is_admin:
+            options += [GATE_MODE_LOCKED_OPEN, GATE_MODE_LOCKED_CLOSED]
+        # An admin lock must stay visible to a user who cannot set it
+        if self._attr_current_option and self._attr_current_option not in options:
+            options.append(self._attr_current_option)
+        return options
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        return {
+            "isadmin":         self.api.is_admin,
+            "latch_permitted": self.api.relay_mode_permitted,
+            "latch_status":    self.api.relay_latched,
+            "disabled":        self.api.relay_disabled,
+        }
+
     async def async_update(self) -> None:
         """Fetch current relay mode and permission flag from the device."""
 
@@ -74,13 +95,19 @@ class PalgateRelayModeSelect(SelectEntity):
             self._attr_available = False
 
     async def async_select_option(self, option: str) -> None:
-        """Handle user selecting a new relay mode."""
+        """Handle user selecting a new relay mode, and check that it took."""
         await self.api.set_relay_mode(option)
-        self._attr_current_option = option
+        await self.async_update()  # what the controller reports, not what we sent
         self.async_write_ha_state()
+        if not self.available:
+            raise HomeAssistantError(f"Could not verify relay mode {option}")
+        if self._attr_current_option != option:
+            raise HomeAssistantError(
+                f"Relay mode is {self._attr_current_option}, not {option}"
+            )
 
     @property
     def icon(self) -> str:
-        if self._attr_current_option in (GATE_MODE_HOLD_OPEN, GATE_MODE_HOLD_CLOSED):
+        if self._attr_current_option in (GATE_MODE_LOCKED_OPEN, GATE_MODE_LOCKED_CLOSED):
             return "mdi:block-helper"
         return "mdi:boom-gate-up"  # normal / default

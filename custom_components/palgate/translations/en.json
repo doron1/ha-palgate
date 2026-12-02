@@ -80,8 +80,9 @@
         "name": "Relay Mode",
         "state": {
           "normal":      "Normal",
-          "hold_open":   "Hold Open",
-          "hold_closed": "Hold Closed"
+          "latched":     "Latched open",
+          "hold_open":   "Locked open (NC)",
+          "hold_closed": "Locked closed (NO)"
         }
       }
     }

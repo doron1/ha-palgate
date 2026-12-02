@@ -80,8 +80,9 @@
         "name": "מצב תפעול",
         "state": {
           "normal": "רגיל",
-          "hold_open": "השאר פתוח",
-          "hold_closed": "השאר סגור"
+          "latched": "מוחזק פתוח (חרום)",
+          "hold_open": "מקובע במצב פתוח (NC)",
+          "hold_closed": "מקובע במצב סגור (NO)"
         }
       }
     }
