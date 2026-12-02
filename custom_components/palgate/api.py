@@ -16,10 +16,14 @@ from .const import *
 _LOGGER: logging.Logger = logging.getLogger(__name__)
 
 # Output relay modes: maps friendly name -> (output#LatchStatus, output#Disabled)
+# LatchStatus: the output is latched open (any user with the Latch permission).
+# Disabled:    an administrator locked the relay, NC (open) or NO (closed), and
+#              nobody else can operate the gate until the admin resets it.
 RELAY_MODES: dict[str, tuple[bool, bool]] = {
-    GATE_MODE_NORMAL:      (False, False),
-    GATE_MODE_HOLD_OPEN:   (True,  True),
-    GATE_MODE_HOLD_CLOSED:  (False, True),
+    GATE_MODE_NORMAL:        (False, False),
+    GATE_MODE_LATCHED:       (True,  False),
+    GATE_MODE_LOCKED_OPEN:   (True,  True),
+    GATE_MODE_LOCKED_CLOSED: (False, True),
 }
 RELAY_MODES_INVERSE: dict[tuple[bool, bool], str] = {
     v: k for k, v in RELAY_MODES.items()
@@ -54,7 +58,11 @@ class PalgateApiClient:
         self.next_open: datetime = datetime.now()
         self.next_closing: datetime = datetime.now()
         self.next_closed: datetime = datetime.now()
-        self.relay_mode_permitted: bool = False  # updated by get_relay_mode()
+        # Updated by get_relay_mode()
+        self.relay_mode_permitted: bool = False  # user may latch this output
+        self.is_admin: bool = False
+        self.relay_latched: bool = False
+        self.relay_disabled: bool = False        # locked by an administrator
 
     def _parsed_device_id(self) -> tuple[str, int]:
         """Return (base_device_id, output_num), parsing any ':N' suffix."""
@@ -204,23 +212,47 @@ class PalgateApiClient:
         device = await self.get_device_data()
 
         self.relay_mode_permitted = bool(device.get(f"output{output_num}Latch", False))
+        self.is_admin       = bool(device.get("admin", False))
+        self.relay_latched  = bool(device.get(f"output{output_num}LatchStatus", False))
+        self.relay_disabled = bool(device.get(f"output{output_num}Disabled",    False))
+        return RELAY_MODES_INVERSE[(self.relay_latched, self.relay_disabled)]
 
-        latch = device.get(f"output{output_num}LatchStatus", False)
-        dsbl  = device.get(f"output{output_num}Disabled",    False)
-        return RELAY_MODES_INVERSE.get((latch, dsbl), GATE_MODE_NORMAL)
+    async def _send_relay_flags(self, latch: bool, dsbl: bool | None = None) -> None:
+        """Send relay flags the way the Palgate app does.
+
+        The app's latch action (long press on the gate) sends the latch flag
+        only. Its Manager Options action (Normal / NC / NO) sends both.
+        """
+
+        device_id, output_num = self._parsed_device_id()
+        url = f"{self._open_url()}&output{output_num}LatchStatus={str(latch).lower()}"
+        if dsbl is not None:
+            url += f"&output{output_num}Disabled={str(dsbl).lower()}"
+        await self._api_request(url)
 
     async def set_relay_mode(self, mode: str) -> None:
-        """Set the output relay mode. mode must be a key in RELAY_MODES."""
+        """Set the output relay mode. mode must be a key in RELAY_MODES.
+
+        Only an administrator can lock (disable) the relay or change a locked one.
+        The server silently ignores the disable flag from other users, so refuse
+        here rather than latch the gate when a disable is asked for.
+        """
 
         latch, dsbl = RELAY_MODES[mode]
-        device_id, output_num = self._parsed_device_id()
-        url = (
-            f"{self._open_url()}"
-            f"&output{output_num}LatchStatus={str(latch).lower()}"
-            f"&output{output_num}Disabled={str(dsbl).lower()}"
-        )
+        if not self.is_admin:
+            if dsbl:
+                raise HomeAssistantError("Only a gate administrator can lock the relay")
+            if self.relay_disabled:
+                raise HomeAssistantError("The gate relay is disabled by a gate administrator")
 
-        await self._api_request(url)
+        if dsbl or self.relay_disabled:
+            # Lock or release: the Manager Options action. Standard app does not allow
+            # latch directly from disabled, so a latch from disabled is a release first.
+            await self._send_relay_flags(latch and dsbl, dsbl)
+            if latch and not dsbl:
+                await self._send_relay_flags(True)
+        else:
+            await self._send_relay_flags(latch)
 
     # ------------------------------------------------------------------
     # User management
