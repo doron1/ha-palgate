@@ -7,7 +7,7 @@ This is a Home Assistant integration for Palgate gate controllers. It creates a 
 
 This is an unofficial integration, use at your own risk.
 
-
+<!-- ha-marketplace:exclude-start -->
 ## Installation
 
 1. Open `Settings` --> `Marketplace`
@@ -16,6 +16,7 @@ This is an unofficial integration, use at your own risk.
 4. Configure the `Palgate` integration
 
 [![Open your Home Assistant instance and open a repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=doron1&repository=ha-palgate&category=Integration)
+<!-- ha-marketplace:exclude-end -->
 
 ## Configuration
 
