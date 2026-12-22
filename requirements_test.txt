@@ -1,3 +1,7 @@
 pytest-homeassistant-custom-component==0.13.375
+# Home Assistant's own pin for the HA version above (package_constraints.txt)
+# is not a hard dependency, so pip picks the newest, and habluetooth 10 broke
+# the plugin's bluetooth mock. Move this together with the line above.
+habluetooth==7.1.2
 pyqrcode>=1.2.1
 pypng
