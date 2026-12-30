@@ -22,12 +22,13 @@ This is an unofficial integration, use at your own risk.
 
 This integration needs the Palgate app to be installed on your phone (Android or iOS), and your gate(s) already configured and working in the app. When adding your first gate to this integration (via `Add Integration`), you will be guided through the process of linking your Palgate app to Home Assistant.
 > [!NOTE]
-> 1. When when being guided to link the Palgate app to this integration (QR code scanning), you need to select the device linking function on the app (_Linked Devices_ in Android, _Device Linking_ in iOS).
-> 2. The Palgate app typically allows up to two Linked Devices.
+> 1. Your Palgate user needs to have the _Linked Device_ permission granted to it. Without this permission, you will get `400` type errors when trying to operate the gate. If that happens, ask your gate administrator to grant this permission to your Palgate user.
+> 2. When being guided to link the Palgate app to this integration (QR code scanning), select the device linking function on the Palgate app (_Linked Devices_ in Android, _Device Linking_ in iOS).
+> 3. The Palgate app typically allows up to two Linked Devices. If you already have two devices linked (a car device, a tablet etc.), you will need to either unlink one of them, or just use a separate Palgate user for this integration.
 
 Once linking is successful, you will be guided to complete the gate selection and configuration.
 
-If your Palgate account is authorized to control more than one gate, you can select and configure any/all of them, one by one. You can also link other phones (accounts) to this integration, and configure the gates those phones are authorized for, the same way.
+If your Palgate account (phone number) is authorized to control more than one gate, you can select and configure any/all of them, one by one. You can also link other phones (accounts) to this integration, and configure the gates those phones are authorized for, the same way.
 
 ## Advanced Configuration
 To have the integration reflect gate state more accurately during open/close (see [note](#Notes) below), you can use these optional configuration parameters:
@@ -67,11 +68,9 @@ You might encounter this error message when trying to perform a gate action (lik
 Failed to perform the action cover/open_cover. Not OK 400 {'err': 'not authorized', 'msg': 'Secondary device not authorized!', 'status': 'failed'}
 ```
 
-This means your account is not allowed to use the `Linked Device` function for the gate you are trying to open.
-To use it, ask the administrator of that gate to enable it, either globally for the gate or specifically for your user account.  
+This means your gate user is not allowed to use the `Linked Device` function for the gate you are trying to open.
+To use it, ask the administrator of that gate to enable this permission for your gate user.
 If you are the administrator (e.g. single gate / private home), you can do it via the Palgate App: Gate Settings -> Manager Options -> Users -> `your user` -> Linked Device.
-
-For more details, see the Palgate tutorials: [Device linking](https://www.pal-es.com/tutorials?questionId=e9760d7e-fef3-4637-8cad-096940e2511e) | [User management](https://www.pal-es.com/tutorials?questionId=7af12cae-1854-4f55-93f6-f0f25391480b)
 
 ## Notes
 - Palgate's API does not report the position of the gate. In practice, this means that Home Assistant does not have definitive knowledge of the gate being closed, being actively moving, or its current position. This in turn means that the indications of "opening", "closed" etc. are in fact simulated, based on your configured timing parameters (see [Advanced Configuration](#advanced-configuration) above).
